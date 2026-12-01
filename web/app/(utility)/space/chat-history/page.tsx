@@ -17,6 +17,7 @@ import {
   deleteSession,
   listSessions,
   resolveUpdatedFrom,
+  type SessionListFilters,
   type SessionSummary,
 } from "@/lib/session-api";
 import { formatDate, type Language } from "@/lib/datetime";
@@ -26,6 +27,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const PAGE_SIZE = 50;
+type HistoryCursor = { offset: number; filters: SessionListFilters };
+
 export default function SpaceChatHistoryPage() {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
@@ -34,7 +38,11 @@ export default function SpaceChatHistoryPage() {
     : "en";
 
   const [sessions, setSessions] = React.useState<SessionSummary[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [pending, setPending] = React.useState<"first" | "more" | null>("first");
+  const [failed, setFailed] = React.useState(false);
+  const [nextPage, setNextPage] = React.useState<HistoryCursor | null>(null);
+  const requestId = React.useRef(0);
+  const [revision, refresh] = React.useReducer((value: number) => value + 1, 0);
   const [query, setQuery] = React.useState("");
   const deferredQuery = React.useDeferredValue(query);
   const [capability, setCapability] = React.useState("");
@@ -44,39 +52,52 @@ export default function SpaceChatHistoryPage() {
   const [deleting, setDeleting] = React.useState(false);
 
   const load = React.useCallback(
-    async (force = false) => {
-      setLoading(true);
+    async ({ offset, filters }: HistoryCursor) => {
+      const id = ++requestId.current;
+      setPending(offset === 0 ? "first" : "more");
+      setFailed(false);
+      if (offset === 0) {
+        setSessions([]);
+        setNextPage(null);
+      }
       try {
-        const filters = {
-          query: deferredQuery,
-          capability: capability || undefined,
-          // Read the clock when the user-triggered/effectful load runs, not
-          // while React is rendering. This keeps render deterministic and
-          // makes a refresh advance a relative time window as expected.
-          updatedFrom: resolveUpdatedFrom(
-            rangeDays,
-            Math.floor(Date.now() / 1000),
-          ),
-        };
-        setSessions(
-          await listSessions(200, 0, { force, filters }),
-        );
+        // The list endpoint has no filtered total. One extra row tells us
+        // whether to offer another page, including at an exact page boundary.
+        const rows = await listSessions(PAGE_SIZE + 1, offset, { force: true, filters });
+        if (id !== requestId.current) return;
+        const page = rows.slice(0, PAGE_SIZE);
+        setSessions((previous) => {
+          if (offset === 0) return page;
+          const seen = new Set(previous.map((row) => row.session_id));
+          return [...previous, ...page.filter((row) => !seen.has(row.session_id))];
+        });
+        setNextPage(rows.length > PAGE_SIZE ? { offset: offset + PAGE_SIZE, filters } : null);
       } catch (error) {
+        if (id !== requestId.current) return;
+        setFailed(true);
         toast({
           variant: "destructive",
           title: t("Failed to load chat history"),
           description: errorMessage(error),
         });
       } finally {
-        setLoading(false);
+        if (id === requestId.current) setPending(null);
       }
     },
-    [capability, deferredQuery, rangeDays, t, toast],
+    [t, toast],
   );
 
   React.useEffect(() => {
-    void load(true);
-  }, [load]);
+    void load({
+      offset: 0,
+      filters: {
+        query: deferredQuery,
+        capability,
+        updatedFrom: resolveUpdatedFrom(rangeDays, Date.now() / 1000),
+      },
+    });
+    return () => { requestId.current += 1; };
+  }, [load, capability, deferredQuery, rangeDays, revision]);
 
   const grouped = React.useMemo(() => groupSessionsByLearningGoal(sessions), [sessions]);
 
@@ -86,10 +107,8 @@ export default function SpaceChatHistoryPage() {
     try {
       await deleteSession(deleteTarget.session_id);
       toast({ variant: "success", title: t("Chat deleted") });
-      setSessions((prev) =>
-        prev.filter((s) => s.session_id !== deleteTarget.session_id),
-      );
       setDeleteTarget(null);
+      refresh(); // Deletion shifts all subsequent server offsets.
     } catch (error) {
       toast({
         variant: "destructive",
@@ -113,13 +132,13 @@ export default function SpaceChatHistoryPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void load(true)}
-            disabled={loading}
+            onClick={refresh}
+            disabled={pending !== null}
           >
             <RefreshCw
               size={14}
               aria-hidden="true"
-              className={loading ? "animate-spin" : undefined}
+              className={pending === "first" ? "animate-spin" : undefined}
             />
             {t("Refresh")}
           </Button>
@@ -170,11 +189,16 @@ export default function SpaceChatHistoryPage() {
           </select>
         </div>
 
-        {loading ? (
+        {pending === "first" ? (
           <div className="space-y-2 px-4 py-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-14 w-full" />
             ))}
+          </div>
+        ) : failed && sessions.length === 0 ? (
+          <div className="p-4 text-sm" role="status">
+            {t("Failed to load chat history")}
+            <Button className="ml-3" size="sm" variant="outline" onClick={refresh}>{t("Retry")}</Button>
           </div>
         ) : sessions.length === 0 ? (
           <EmptyState
@@ -235,6 +259,13 @@ export default function SpaceChatHistoryPage() {
                 </ul>
               </section>
             ))}
+          </div>
+        )}
+        {nextPage && (
+          <div className="border-t border-border p-3 text-center">
+            <Button variant="outline" loading={pending === "more"} onClick={() => void load(nextPage)}>
+              {failed ? t("Retry") : t("Load more")}
+            </Button>
           </div>
         )}
       </div>

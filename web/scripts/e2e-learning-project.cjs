@@ -49,7 +49,8 @@ function learningStatus(project) {
 
 (async () => {
   const browser = await chromium.launch(launchOptions);
-  const context = await browser.newContext();
+  const context = await browser.newContext({ timezoneId: "America/Los_Angeles" });
+  let assessmentUnavailable = false;
   await context.addCookies([{
     name: "cognivoy-lang",
     value: "zh",
@@ -171,6 +172,7 @@ function learningStatus(project) {
         target_level: createRequest.body.target_level,
         existing_materials: createRequest.body.existing_materials,
         weekly_minutes: createRequest.body.weekly_minutes,
+        deadline: createRequest.body.deadline,
         preferred_methods: createRequest.body.preferred_methods,
         partner_id: null,
         knowledge_base_ids: [],
@@ -245,6 +247,9 @@ function learningStatus(project) {
     return json(route, { items: project ? [project] : [], total: project ? 1 : 0 });
   });
   await page.route("**/api/v1/learning/projects/*/assessment", (route) => {
+    if (assessmentUnavailable && route.request().method() === "GET") {
+      return json(route, { detail: "Temporarily unavailable" }, 503);
+    }
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON();
       assert(Object.keys(body.responses).length === 4, "baseline did not submit every response");
@@ -443,6 +448,7 @@ function learningStatus(project) {
   await page.getByRole("heading", { level: 1, name: /学习计划|Learning plans/ }).waitFor();
   await page.getByRole("heading", { name: "构建可靠的 AI 智能体" }).waitFor();
   await page.getByRole("heading", { name: /最近学习成果|Recent learning outcomes/ }).waitFor();
+  assessmentUnavailable = true;
   await page.getByRole("link", { name: /查看项目详情|View project details/ }).click();
   await page.waitForURL(/\/space\/learning\/learning-project-e2e/);
   await page.getByTestId("learning-loop-progress").waitFor();
@@ -456,6 +462,11 @@ function learningStatus(project) {
   await page.getByText("25 分钟", { exact: true }).waitFor();
   const baselineChoices = ["能独立解释和应用", "能完成常见任务", "需要指导", "完全陌生"];
   const baselineSection = page.locator("#baseline-assessment");
+  const retryAssessment = baselineSection.getByRole("button", { name: /重试|Retry/ });
+  await retryAssessment.waitFor();
+  await page.locator("#review-queue").waitFor();
+  assessmentUnavailable = false;
+  await retryAssessment.click();
   for (let index = 0; index < baselineChoices.length; index += 1) {
     await baselineSection.getByRole("group").nth(index).getByLabel(baselineChoices[index], { exact: true }).click();
   }
@@ -463,6 +474,9 @@ function learningStatus(project) {
   await page.getByText(/已完成 · 50%|Completed · 50%/).waitFor();
   assert(baselineSubmitted, "baseline assessment was not persisted");
   await page.getByRole("button", { name: /调整计划|Adjust plan/ }).click();
+  const deadline = page.getByLabel(/目标完成日期|Target completion date/);
+  assert(await deadline.inputValue() === "2026-12-31", "deadline shifted after creation");
+  await deadline.fill("2027-01-15");
   await page.getByLabel(/每周学习时间|Weekly study time/).fill("300");
   await page.getByRole("combobox", { name: /学习伙伴|Learning tutor/ }).selectOption("tutor-e2e");
   await page.getByRole("combobox", { name: /复习强度|Review intensity/ }).selectOption("intensive");
@@ -484,6 +498,12 @@ function learningStatus(project) {
   await page.getByTestId("project-learning-resources").getByText("智能体资料库", { exact: true }).waitFor();
   await page.getByTestId("project-learning-resources").getByText("智能体工程手册", { exact: true }).waitFor();
   await page.getByTestId("project-learning-resources").getByText("项目学习笔记", { exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: /调整计划|Adjust plan/ }).click();
+  assert(await deadline.inputValue() === "2027-01-15", "deadline shifted after an edit");
+  await page.getByRole("button", { name: /保存更改|Save changes/ }).click();
+  await page.getByRole("button", { name: /调整计划|Adjust plan/ }).waitFor();
+  assert(project.deadline === Date.parse("2027-01-16T07:59:59Z") / 1000, "deadline drifted on resave");
   const practiceLink = page.getByRole("link", { name: /打开项目题目|Open project questions/ });
   await practiceLink.waitFor();
   assert(

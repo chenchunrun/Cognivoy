@@ -1,5 +1,7 @@
 "use client";
 
+import { deadlineFromDateInput } from "@/lib/datetime";
+
 import * as React from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -61,7 +63,7 @@ export function LearningProjectOnboarding({ open, onClose, onCreated }: Props) {
         {
           ...draft,
           language: i18n.language.toLowerCase().startsWith("zh") ? "zh" : "en",
-          deadline: deadline ? new Date(`${deadline}T23:59:59`).getTime() / 1000 : null,
+          deadline: deadlineFromDateInput(deadline),
         },
         keyRef.current,
       );

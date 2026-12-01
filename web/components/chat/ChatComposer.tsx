@@ -1368,7 +1368,7 @@ export function ChatComposer({
                 <option
                   value="manim_video"
                   disabled={
-                    capabilityAvailability.math_animator?.available === false
+                    capabilityAvailability.math_animator?.available !== true
                   }
                 >
                   {t("Animation")}
@@ -1376,7 +1376,7 @@ export function ChatComposer({
                 <option
                   value="manim_image"
                   disabled={
-                    capabilityAvailability.math_animator?.available === false
+                    capabilityAvailability.math_animator?.available !== true
                   }
                 >
                   {t("Storyboard")}
@@ -1591,8 +1591,9 @@ export function ChatComposer({
                 description={t(cap.descKey)}
                 checked={activeCapability === cap.value}
                 disabled={
-                  Boolean(cap.value) &&
-                  capabilityAvailability[cap.value]?.available === false
+                  cap.value === "math_animator"
+                    ? capabilityAvailability.math_animator?.available !== true
+                    : capabilityAvailability[cap.value]?.available === false
                 }
                 unavailableHint={
                   cap.value
@@ -1600,12 +1601,6 @@ export function ChatComposer({
                     : undefined
                 }
                 onClick={() => {
-                  if (
-                    cap.value &&
-                    capabilityAvailability[cap.value]?.available === false
-                  ) {
-                    return;
-                  }
                   setCapability(cap.value || null);
                   closeMenus();
                 }}
