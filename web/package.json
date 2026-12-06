@@ -74,7 +74,7 @@
     "clsx": "^2.1.1",
     "cytoscape": "^3.33.1",
     "docx-preview": "^0.3.7",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "exceljs": "^4.4.0",
     "framer-motion": "^12.24.0",
     "html2canvas": "^1.4.1",
