@@ -1,5 +1,6 @@
-/* Browser contract: KB PPTX file → layout-preserving slides → model-readable text. */
+/* Browser contracts for knowledge base Office document previews. */
 const { chromium } = require("@playwright/test");
+const ExcelJS = require("exceljs");
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3783";
 const launchOptions = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
@@ -25,10 +26,22 @@ function assert(condition, message) { if (!condition) throw new Error(message); 
     contentType: "application/json", body: JSON.stringify({ providers: [{ id: "llamaindex", name: "LlamaIndex", configured: true }] }),
   }));
   await page.route("**/api/v1/knowledge/supported-file-types", (route) => route.fulfill({
-    contentType: "application/json", body: JSON.stringify({ extensions: [".pptx"], accept: ".pptx", max_file_size_bytes: 10485760 }),
+    contentType: "application/json", body: JSON.stringify({ extensions: [".pptx", ".xlsx"], accept: ".pptx,.xlsx", max_file_size_bytes: 10485760 }),
   }));
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Reviews");
+  sheet.addRow(["课程", "Score"]);
+  sheet.addRow(["Review", 42]);
+  const xlsx = await workbook.xlsx.writeBuffer();
+  const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   await page.route("**/api/v1/knowledge/Presentation%20KB/files", (route) => route.fulfill({
-    contentType: "application/json", body: JSON.stringify({ files: [{ name: "architecture.pptx", type: "file", size: 4096, mime_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }] }),
+    contentType: "application/json", body: JSON.stringify({ files: [
+      { name: "architecture.pptx", type: "file", size: 4096, mime_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+      { name: "review.xlsx", type: "file", size: xlsx.length, mime_type: xlsxType },
+    ] }),
+  }));
+  await page.route("**/api/v1/knowledge/Presentation%20KB/files/review.xlsx", (route) => route.fulfill({
+    contentType: xlsxType, body: xlsx,
   }));
   await page.route("**/api/v1/knowledge/Presentation%20KB/file-preview-slides/architecture.pptx", (route) => route.fulfill({
     contentType: "application/json",
@@ -52,6 +65,15 @@ function assert(condition, message) { if (!condition) throw new Error(message); 
     await preview.getByText("--- Slide 1 ---", { exact: false }).waitFor();
     assert(errors.length === 0, `browser errors: ${errors.join(" | ")}`);
     console.log("PASS PPTX preview: KB file → geometry-preserving slides → model-readable text");
+    await page.keyboard.press("Escape");
+    await preview.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "review.xlsx" }).click();
+    const drawer = page.getByRole("dialog", { name: /review\.xlsx/ });
+    await drawer.getByRole("heading", { name: "Reviews" }).waitFor();
+    await drawer.getByRole("cell", { name: "课程", exact: true }).waitFor();
+    await drawer.getByRole("cell", { name: "42", exact: true }).waitFor();
+    assert(errors.length === 0, `browser errors: ${errors.join(" | ")}`);
+    console.log("PASS XLSX preview: KB file → worksheet name, Unicode text and numeric cells");
   } finally {
     await page.close(); await browser.close();
   }

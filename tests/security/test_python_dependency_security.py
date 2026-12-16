@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FLOORS = {
     "pyjwt": "2.15.1",
     "pypdf": "6.21.4",
+    "filelock": "4.3.0",
+    "fastapi": "0.168.1",
     "multidict": "6.9.1",
     "urllib3": "2.8.0",
     "soupsieve": "4.0.0",
@@ -21,6 +23,8 @@ FLOORS = {
 PREVIOUS = {
     "pyjwt": "2.13.0",
     "pypdf": "6.21.2",
+    "filelock": "4.2.1",
+    "fastapi": "0.165.1",
     "multidict": "6.7.1",
     "urllib3": "2.7.0",
     "soupsieve": "3.0.2",

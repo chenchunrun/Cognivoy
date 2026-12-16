@@ -421,13 +421,20 @@ function learningStatus(project) {
   }));
   await page.route("**/api/v1/question-notebook/categories**", (route) => json(route, []));
 
-  await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" });
+  // The server snapshot can show the CTA before React attaches its handlers.
+  // Wait for the dashboard request started by the hydrated client.
+  await Promise.all([
+    page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/v1/learning/dashboard" &&
+      response.request().method() === "GET" && response.ok()),
+    page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" }),
+  ]);
   if (process.env.DEBUG_E2E === "1") {
     await page.waitForTimeout(3000);
     console.log("DEBUG learning home:", page.url(), await page.locator("body").innerText());
   }
-  await page.getByTestId("learning-journey-intro").waitFor();
-  await page.getByRole("button", { name: /创建我的学习计划|Create my learning plan/ }).click();
+  await page.getByTestId("learning-journey-intro")
+    .getByRole("button", { name: /创建我的学习计划|Create my learning plan/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/你想学习什么|What do you want to learn/).fill("构建可靠的 AI 智能体");
   await dialog.getByLabel(/为什么这个目标|Why is this goal important/).fill("完成生产级项目");

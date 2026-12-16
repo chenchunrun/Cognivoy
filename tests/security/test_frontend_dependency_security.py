@@ -8,20 +8,37 @@ def _version_at_least(version: str, minimum: str) -> bool:
     return tuple(map(int, version.split(".")[:3])) >= tuple(map(int, minimum.split(".")[:3]))
 
 
-def test_frontend_lockfile_uses_patched_low_severity_dependencies():
+def test_frontend_lockfile_uses_patched_dependencies():
     root = Path(__file__).resolve().parents[2]
     lockfile = json.loads((root / "web" / "package-lock.json").read_text(encoding="utf-8"))
     packages = lockfile["packages"]
 
-    assert _version_at_least(packages["node_modules/dompurify"]["version"], "3.4.16")
-    katex_packages = {
-        path: package["version"]
-        for path, package in packages.items()
-        if path.endswith("node_modules/katex")
+    floors = {
+        "cross-spawn": "7.1.2",
+        "dompurify": "3.5.1",
+        "glob": "14.0.6",
+        "i18next": "26.3.4",
+        "katex": "0.18.2",
+        "mermaid": "12.2.0",
+        "next": "16.4.5",
+        "unzipper": "0.12.5",
     }
-    assert katex_packages
-    assert all(_version_at_least(version, "0.18.2") for version in katex_packages.values())
-    assert _version_at_least(packages["node_modules/mermaid"]["version"], "12.2.0")
+    for name in ("dompurify", "katex", "mermaid", "next", "i18next"):
+        assert f"node_modules/{name}" in packages
+
+    # Check nested copies too. Some packages still require the old major lines.
+    for path, package in packages.items():
+        if not path:
+            continue
+        name = path.rsplit("node_modules/", 1)[-1]
+        version = package["version"]
+        minimum = floors.get(name)
+        if name == "semver":
+            minimum = "6.3.2" if version.startswith("6.") else "7.8.6"
+        elif name == "minimatch" and _version_at_least(version, "7.4.0"):
+            minimum = "11.0.8"
+        if minimum:
+            assert _version_at_least(version, minimum), (path, version, minimum)
 
 
 def test_iframe_math_runtime_uses_patched_katex_release():

@@ -101,7 +101,8 @@ export async function apiFetch(
     typeof window !== "undefined"
   ) {
     const next = encodeURIComponent(window.location.pathname);
-    window.location.href = `/login?next=${next}`;
+    // Reset in-memory session state and keep the expired page out of Back history.
+    window.location.replace(`/login?next=${next}`);
     return new Promise(() => {});
   }
 
