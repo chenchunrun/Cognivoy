@@ -1,5 +1,5 @@
 /* Focused browser contracts for the native-frontend parity migration. */
-const { chromium } = require("@playwright/test");
+const { chromium, expect } = require("@playwright/test");
 const fs = require("node:fs");
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3783";
@@ -214,7 +214,7 @@ function monitorApiFailures(page) {
               render_type: "svg",
               code: {
                 language: "svg",
-                content: '<svg width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="orange"/></svg>',
+                content: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80" onload="window.__svgSecurityMarker = true"><defs><filter id="safe-blur"><feGaussianBlur stdDeviation="1"/></filter></defs><rect width="120" height="80" fill="orange" filter="url(#safe-blur)"/><text x="10" y="40">Safe diagram</text><script>window.__svgSecurityMarker = true</script></svg>',
               },
             },
             timestamp: 1,
@@ -225,11 +225,24 @@ function monitorApiFailures(page) {
     }));
     await page.goto(`${BASE}/home/e2e-svg-visualize`, { waitUntil: "domcontentloaded" });
     const viewer = page.locator('[data-visualization-viewer="svg"]');
-    await viewer.locator('[data-visualization-canvas="true"] svg').waitFor();
+    const renderedSvg = viewer.locator('[data-visualization-canvas="true"] svg');
+    await expect(renderedSvg).toBeVisible();
+    await expect(renderedSvg.locator("rect")).toHaveAttribute("fill", "orange");
+    await expect(renderedSvg.locator("feGaussianBlur")).toHaveCount(1);
+    await expect(renderedSvg.locator("text")).toHaveText("Safe diagram");
+    await expect(renderedSvg.locator("script, [onload], [onclick]")).toHaveCount(0);
+    if (await page.evaluate(() => Boolean(window.__svgSecurityMarker))) {
+      throw new Error("untrusted SVG executed the inert security-test marker");
+    }
     const svgDownload = page.waitForEvent("download");
     await viewer.getByRole("button", { name: "Download SVG" }).click();
-    if ((await svgDownload).suggestedFilename() !== "visualization.svg") {
+    const exportedSvg = await svgDownload;
+    if (exportedSvg.suggestedFilename() !== "visualization.svg") {
       throw new Error("SVG source download lost its filename");
+    }
+    const exportedSvgText = fs.readFileSync(await exportedSvg.path(), "utf8");
+    if (/<script\b|\sonload\s*=/i.test(exportedSvgText) || !exportedSvgText.includes("Safe diagram")) {
+      throw new Error("SVG export does not preserve the sanitized rendered diagram");
     }
     const pngDownload = page.waitForEvent("download");
     await viewer.getByRole("button", { name: "Download PNG" }).click();
@@ -237,6 +250,64 @@ function monitorApiFailures(page) {
       throw new Error("SVG PNG download lost its filename");
     }
     await page.close();
+  });
+
+  await run("Mermaid visualization renders and exports sanitized SVG", async () => {
+    const page = await browser.newPage();
+    try {
+      const id = "e2e-mermaid-visualize-security";
+      await page.route(`**/api/v1/sessions/${id}**`, (route) => route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          id,
+          session_id: id,
+          title: "Mermaid visualization",
+          status: "completed",
+          preferences: { capability: "visualize", tools: [], knowledge_bases: [] },
+          messages: [{
+            id: 1,
+            role: "assistant",
+            content: "",
+            capability: "visualize",
+            parent_message_id: null,
+            events: [{
+              type: "result",
+              source: "visualize",
+              stage: "reviewing",
+              content: "",
+              metadata: {
+                render_type: "mermaid",
+                code: {
+                  language: "mermaid",
+                  content: '%%{init: {"flowchart":{"htmlLabels":false}}}%%\nflowchart LR\nA[Learn] --> B[Review]',
+                },
+              },
+              timestamp: 1,
+            }],
+          }],
+        }),
+      }));
+      await page.goto(`${BASE}/home/${id}`, { waitUntil: "domcontentloaded" });
+      const viewer = page.locator('[data-visualization-viewer="mermaid"]');
+      const renderedSvg = viewer.locator('[data-visualization-canvas="true"] svg');
+      await expect(renderedSvg).toBeVisible({ timeout: 20_000 });
+      await expect(renderedSvg.locator("g.node")).toHaveCount(2);
+      await expect(renderedSvg).toContainText("Learn");
+      await expect(renderedSvg).toContainText("Review");
+      await expect(renderedSvg.locator("script, [onload], [onclick]")).toHaveCount(0);
+      const download = page.waitForEvent("download");
+      await viewer.getByRole("button", { name: "Download SVG" }).click();
+      const exportedSvg = await download;
+      if (exportedSvg.suggestedFilename() !== "visualization.svg") {
+        throw new Error("Mermaid SVG export lost its filename");
+      }
+      const exported = fs.readFileSync(await exportedSvg.path(), "utf8");
+      if (/<script\b|\sonload\s*=/i.test(exported) || !exported.includes("Learn") || !exported.includes("Review")) {
+        throw new Error("Mermaid export lost safe labels or retained executable markup");
+      }
+    } finally {
+      await page.close();
+    }
   });
 
   await run("math animator playback, captions, retry log, and downloads", async () => {
