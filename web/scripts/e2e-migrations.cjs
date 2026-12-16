@@ -76,8 +76,8 @@ function monitorApiFailures(page) {
     try {
       const assertNoApiFailures = monitorApiFailures(page);
       const mode = await openVisualizeWithManim(page, true);
-      await expect(mode.locator('option[value="manim_video"]')).toBeEnabled();
-      await expect(mode.locator('option[value="manim_image"]')).toBeEnabled();
+      await expect(mode.locator('option[value="manim_video"]')).toHaveJSProperty("disabled", false);
+      await expect(mode.locator('option[value="manim_image"]')).toHaveJSProperty("disabled", false);
       await mode.selectOption("manim_video");
       await expect(mode).toHaveValue("manim_video");
       await page.getByLabel("Quality").selectOption("high");
@@ -95,8 +95,10 @@ function monitorApiFailures(page) {
     try {
       const assertNoApiFailures = monitorApiFailures(page);
       const mode = await openVisualizeWithManim(page, false);
-      await expect(mode.locator('option[value="manim_video"]')).toBeDisabled();
-      await expect(mode.locator('option[value="manim_image"]')).toBeDisabled();
+      // Check the native option property: Playwright's general enabled-state
+      // matcher can disagree with the disabled state of an HTML option.
+      await expect(mode.locator('option[value="manim_video"]')).toHaveJSProperty("disabled", true);
+      await expect(mode.locator('option[value="manim_image"]')).toHaveJSProperty("disabled", true);
       await mode.selectOption("svg");
       await expect(mode).toHaveValue("svg");
       await expect(page.getByLabel("Quality")).toHaveCount(0);
