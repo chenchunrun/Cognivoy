@@ -27,6 +27,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
+          # The action's older default CLI ignores global [[allowlists]].
+          GITLEAKS_VERSION: "8.30.1"
           # Keep the scanner's default rules and apply only the reviewed
           # allowlist for detect-secrets' one-way-hash baseline.
           GITLEAKS_CONFIG: .gitleaks.toml

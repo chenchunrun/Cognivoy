@@ -1106,6 +1106,7 @@
   "Correct": "正确",
   "Incorrect": "错误",
   "Retry": "重试",
+  "Baseline assessment could not be loaded": "暂时无法加载初始水平测试",
   "Reference Answer": "参考答案",
   "AI Judge": "AI 评判",
   "AI Judgment": "AI 评判",

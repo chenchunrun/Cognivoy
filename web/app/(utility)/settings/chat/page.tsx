@@ -4,6 +4,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, apiUrl } from "@/lib/api";
+import { isMathAnimatorAvailable } from "@/lib/capability-catalog";
 import {
   MAX_CHAT_RESPONSE_TIMEOUT_SECONDS,
   MIN_CHAT_RESPONSE_TIMEOUT_SECONDS,
@@ -49,6 +50,7 @@ export default function ChatSettingsPage() {
   const [autoplayInitial, setAutoplayInitial] = React.useState(false);
   const [defaultCapability, setDefaultCapability] = React.useState<DefaultCapability>("auto");
   const [defaultCapabilityInitial, setDefaultCapabilityInitial] = React.useState<DefaultCapability>("auto");
+  const [mathAvailable, setMathAvailable] = React.useState(false);
 
   const [attachments, setAttachments] =
     React.useState<AttachmentSettings | null>(null);
@@ -63,7 +65,12 @@ export default function ChatSettingsPage() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiFetch(apiUrl("/api/v1/settings"));
+        const [res, available] = await Promise.all([
+          apiFetch(apiUrl("/api/v1/settings")),
+          isMathAnimatorAvailable().catch(() => false),
+        ]);
+        if (cancelled) return;
+        setMathAvailable(available);
         if (res.ok) {
           const data = (await res.json()) as {
             ui?: { chat_response_timeout?: number; voice_autoplay?: boolean; default_capability?: string };
@@ -79,9 +86,10 @@ export default function ChatSettingsPage() {
           setAutoplay(voice);
           setAutoplayInitial(voice);
           const capability = normalizeDefaultCapability(data.ui?.default_capability);
-          setDefaultCapability(capability);
+          const effective = capability === "math_animator" && !available ? "auto" : capability;
+          setDefaultCapability(effective);
           setDefaultCapabilityInitial(capability);
-          writeStoredDefaultCapability(capability);
+          writeStoredDefaultCapability(effective);
         }
       } catch {
         // Keep defaults; the save path surfaces real errors.
@@ -245,7 +253,7 @@ export default function ChatSettingsPage() {
               <option value="deep_question">{t("Quiz Generation")}</option>
               <option value="deep_research">{t("Deep Research")}</option>
               <option value="visualize">{t("Visualize")}</option>
-              <option value="math_animator">{t("Math Animator")}</option>
+              <option value="math_animator" disabled={!mathAvailable}>{t("Math Animator")}</option>
               <option value="mastery_path">{t("Learning plan")}</option>
             </Select>
           }

@@ -136,7 +136,9 @@ function BinaryOfficePreview({ source, url, kind }: { source: MessageAttachment;
           }
           return;
         }
-        const { default: ExcelJS } = await import("exceljs");
+        // Use the browser bundle for both Next builds. The Node entry also
+        // imports streaming ZIP and optional S3 modules during server bundling.
+        const { default: ExcelJS } = await import("exceljs/dist/exceljs.min.js");
         const workbook = new ExcelJS.Workbook();
         // ExcelJS' browser build accepts ArrayBuffer at runtime, but its
         // declarations still expose Node's Buffer-only signature.

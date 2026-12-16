@@ -3,6 +3,8 @@ type MermaidTheme = "default" | "dark" | "neutral";
 export const MERMAID_BASE_CONFIG = {
   startOnLoad: false,
   securityLevel: "strict" as const,
+  // Keep labels in native SVG text so the SVG sanitizer can drop foreignObject.
+  htmlLabels: false,
   suppressErrorRendering: true,
 };
 

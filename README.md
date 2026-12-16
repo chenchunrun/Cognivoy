@@ -19,7 +19,7 @@ Keyword retrieval and saved knowledge-base data remain available; see
   <a href="README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-BCDCF7"></a>
 </p>
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Python 3.11.5–3.13](https://img.shields.io/badge/Python-3.11.5–3.13-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
 [![Tests](https://github.com/chenchunrun/Cognivoy/actions/workflows/tests.yml/badge.svg)](https://github.com/chenchunrun/Cognivoy/actions/workflows/tests.yml)
@@ -96,7 +96,7 @@ Cognivoy ships four installation paths. They all share one workspace layout: set
 > first public PyPI release. Use the source installation below until a Cognivoy
 > release appears on PyPI.
 
-Full local Web app + CLI, no clone required. Needs **Python 3.11–3.13** and a **Node.js 20+** runtime on PATH (the packaged Next.js standalone server is spawned by `cognivoy start`).
+Full local Web app + CLI, no clone required. Needs **Python 3.11.5–3.13** and a **Node.js 20+** runtime on PATH (the packaged Next.js standalone server is spawned by `cognivoy start`).
 
 ```bash
 mkdir -p my-cognivoy && cd my-cognivoy
@@ -114,7 +114,7 @@ After `cognivoy start`, open the frontend URL printed in the terminal — by def
 <details>
 <summary><b>Option 2 — Install From Source</b> · develop against a checkout</summary>
 
-For development against a checkout. Use **Python 3.11–3.13** and **Node.js 22 LTS** to match CI and Docker.
+For development against a checkout. Use **Python 3.11.5–3.13** and **Node.js 22 LTS** to match CI and Docker.
 
 ```bash
 git clone https://github.com/chenchunrun/Cognivoy.git cognivoy

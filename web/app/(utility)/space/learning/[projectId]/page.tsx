@@ -48,6 +48,7 @@ import { bookApi } from "@/lib/book-api";
 import { listKnowledgeBases, type KnowledgeBaseSummary } from "@/lib/knowledge-api";
 import { listNotebooks, type NotebookSummary } from "@/lib/notebook-api";
 import type { Book } from "@/lib/book-types";
+import { deadlineDateInput, deadlineFromDateInput } from "@/lib/datetime";
 
 function nodeIcon(node: KnowledgeNode) {
   if (node.status === "mastered") return <CheckCircle2 size={18} aria-hidden="true" />;
@@ -87,12 +88,19 @@ function ResourceLinks({
 }
 
 export default function LearningProjectDetailPage() {
-  const params = useParams<{ projectId: string }>();
+  const { projectId } = useParams<{ projectId: string }>();
+  return <LearningProjectDetail key={projectId} projectId={projectId} />;
+}
+
+function LearningProjectDetail({ projectId }: { projectId: string }) {
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const [project, setProject] = React.useState<LearningProject | null>(null);
   const [assessment, setAssessment] = React.useState<AssessmentPayload | null>(null);
+  const [assessmentFailed, setAssessmentFailed] = React.useState(false);
+  const [assessmentRevision, refreshAssessment] = React.useReducer((n: number) => n + 1, 0);
+  const [projectRevision, refreshProject] = React.useReducer((n: number) => n + 1, 0);
   const [responses, setResponses] = React.useState<Record<string, number>>({});
   const [loading, setLoading] = React.useState(true);
   const [savingAssessment, setSavingAssessment] = React.useState(false);
@@ -130,29 +138,56 @@ export default function LearningProjectDetailPage() {
     difficulty_policy: "adaptive",
   });
 
+  function reloadAssessment() {
+    setAssessment(null);
+    setAssessmentFailed(false);
+    refreshAssessment();
+  }
+
+  function reloadProject() {
+    setLoading(true);
+    refreshProject();
+  }
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void fetchBaselineAssessment(projectId).then((result) => {
+      if (cancelled) return;
+      setAssessment(result);
+      setResponses(result.responses ?? {});
+    }).catch(() => {
+      if (!cancelled) setAssessmentFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, [projectId, assessmentRevision]);
+
   React.useEffect(() => {
     let cancelled = false;
     void Promise.all([
-      fetchLearningProject(params.projectId),
-      fetchBaselineAssessment(params.projectId),
       listPartners().catch(() => []),
       listKnowledgeBases().catch(() => []),
       bookApi.list({ limit: 100 }).then((result) => result.books).catch(() => []),
       listNotebooks().catch(() => []),
-    ]).then(([nextProject, nextAssessment, nextPartners, nextKnowledgeBases, nextBooks, nextNotebooks]) => {
+    ]).then(([nextPartners, nextKnowledgeBases, nextBooks, nextNotebooks]) => {
       if (cancelled) return;
-      setProject(nextProject);
-      setAssessment(nextAssessment);
-      setResponses(nextAssessment.responses ?? {});
       setPartners(nextPartners);
       setKnowledgeBases(nextKnowledgeBases);
       setBooks(nextBooks);
       setNotebooks(nextNotebooks);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void fetchLearningProject(projectId).then((nextProject) => {
+      if (cancelled) return;
+      setProject(nextProject);
       setDraft({
         title: nextProject.title,
         motivation: nextProject.motivation,
         weekly_minutes: nextProject.weekly_minutes,
-        deadline: nextProject.deadline ? new Date(nextProject.deadline * 1000).toISOString().slice(0, 10) : "",
+        deadline: deadlineDateInput(nextProject.deadline),
         partner_id: nextProject.partner_id ?? "",
         review_preferences: {
           ...DEFAULT_REVIEW_PREFERENCES,
@@ -177,7 +212,7 @@ export default function LearningProjectDetailPage() {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [params.projectId, t, toast]);
+  }, [projectId, projectRevision, t, toast]);
 
   const submitAssessment = async () => {
     if (!project || !assessment) return;
@@ -189,7 +224,7 @@ export default function LearningProjectDetailPage() {
     try {
       const next = await submitBaselineAssessment(project.id, project.version, responses);
       setProject(next);
-      setAssessment(await fetchBaselineAssessment(project.id));
+      reloadAssessment();
       toast({ variant: "success", title: t("Baseline saved and knowledge map updated") });
     } catch (reason) {
       toast({
@@ -220,7 +255,8 @@ export default function LearningProjectDetailPage() {
     try {
       const next = await updateLearningProject(project.id, project.version, {
         ...draft,
-        deadline: draft.deadline ? new Date(`${draft.deadline}T23:59:59`).getTime() / 1000 : null,
+        deadline: draft.deadline === deadlineDateInput(project.deadline)
+          ? project.deadline : deadlineFromDateInput(draft.deadline),
         partner_id: draft.partner_id || null,
       });
       setProject(next);
@@ -246,7 +282,7 @@ export default function LearningProjectDetailPage() {
       setDraft((current) => ({
         ...current,
         weekly_minutes: next.weekly_minutes,
-        deadline: next.deadline ? new Date(next.deadline * 1000).toISOString().slice(0, 10) : "",
+        deadline: deadlineDateInput(next.deadline),
       }));
       toast({ variant: "success", title: t("Course plan reconciled") });
     } catch (reason) {
@@ -311,8 +347,8 @@ export default function LearningProjectDetailPage() {
   if (loading) {
     return <div className="mx-auto max-w-7xl px-6 py-8"><Skeleton className="h-16 w-full" /><Skeleton className="mt-6 h-80 w-full" /></div>;
   }
-  if (!project || !assessment) {
-    return <div className="mx-auto max-w-3xl px-6 py-12"><p className="text-muted-foreground">{t("This learning plan is unavailable.")}</p><Button className="mt-4" variant="outline" onClick={() => router.push("/space/learning")}>{t("Back to learning space")}</Button></div>;
+  if (!project) {
+    return <div className="mx-auto max-w-3xl px-6 py-12"><p className="text-muted-foreground">{t("This learning plan is unavailable.")}</p><div className="mt-4 flex gap-2"><Button onClick={reloadProject}>{t("Retry")}</Button><Button variant="outline" onClick={() => router.push("/space/learning")}>{t("Back to learning space")}</Button></div></div>;
   }
 
   const objectiveBaselineIncomplete = project.course_readiness?.issues.some(
@@ -692,7 +728,8 @@ export default function LearningProjectDetailPage() {
       </section>
 
       <section id="baseline-assessment" className="surface mt-6 scroll-mt-6 p-5" aria-labelledby="baseline-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="baseline-heading" className="flex items-center gap-2 text-lg font-semibold"><Target size={18} className="text-primary" />{t("Baseline assessment")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Calibrate the starting point so the plan does not reteach what you already know.")}</p></div>{assessment.status === "completed" && <span className="rounded-full bg-success-muted px-3 py-1 text-sm text-success">{t("Completed · {{percent}}%", { percent: Math.round((assessment.score ?? 0) * 100) })}</span>}</div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="baseline-heading" className="flex items-center gap-2 text-lg font-semibold"><Target size={18} className="text-primary" />{t("Baseline assessment")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Calibrate the starting point so the plan does not reteach what you already know.")}</p></div>{assessment?.status === "completed" && <span className="rounded-full bg-success-muted px-3 py-1 text-sm text-success">{t("Completed · {{percent}}%", { percent: Math.round((assessment.score ?? 0) * 100) })}</span>}</div>
+        {assessment ? <>
         <div className="mt-4 space-y-4">
           {assessment.questions.map((question) => (
             <fieldset key={question.id} className="rounded-xl border border-border p-4">
@@ -705,6 +742,12 @@ export default function LearningProjectDetailPage() {
           ))}
         </div>
         <Button className="mt-4" loading={savingAssessment} onClick={() => void submitAssessment()}>{assessment.status === "completed" ? t("Recalibrate baseline") : t("Save baseline and build map")}</Button>
+        </> : assessmentFailed ? (
+          <div className="mt-4 flex items-center gap-3" role="status">
+            <span>{t("Baseline assessment could not be loaded")}</span>
+            <Button variant="outline" onClick={reloadAssessment}>{t("Retry")}</Button>
+          </div>
+        ) : <p role="status" className="mt-4 text-muted-foreground">{t("Loading…")}</p>}
       </section>
 
       <section className="mt-6" aria-labelledby="knowledge-map-heading">

@@ -311,7 +311,18 @@ async function fullListScroll(page) {
         await expect.poll(() => page.getByTestId("sidebar").evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
         await openSidebar(page);
       }
-      await page.getByTestId("sidebar-all-conversations").click();
+      // The history page requests its first page plus one lookahead row.
+      // Verify this navigation starts a separate request from the sidebar's.
+      await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          const limit = Number(url.searchParams.get("limit"));
+          return response.ok() && response.request().method() === "GET" &&
+            url.pathname === "/api/v1/sessions" && url.searchParams.get("offset") === "0" &&
+            limit > sessions.length && limit <= 200;
+        }),
+        page.getByTestId("sidebar-all-conversations").click(),
+      ]);
       await expect(page).toHaveURL(`${BASE}/space/chat-history`);
       await expect(page.getByRole("main").getByRole("heading", { name: /^(Chat History|对话历史|聊天历史)$/ })).toBeVisible();
       if (viewport.width < 768) {
@@ -321,12 +332,6 @@ async function fullListScroll(page) {
         await expect.poll(() => page.getByTestId("sidebar").evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
       }
       assert(active.apiRequests.some((request) => request.includes("/sessions?limit=8")), "Sidebar did not request its eight recent sessions");
-      // The heading renders before the history page's effect issues its request.
-      // Wait for that observable boundary, then verify the returned rows render.
-      await expect.poll(
-        () => active.apiRequests.some((request) => request.includes("/sessions?limit=200")),
-        { message: "History navigation did not request full history" },
-      ).toBe(true);
       for (const session of sessions) {
         await expect(page.getByRole("main").locator(`a[href="/home/${session.session_id}"]`)).toBeVisible();
       }

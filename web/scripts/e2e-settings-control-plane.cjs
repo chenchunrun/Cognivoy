@@ -7,7 +7,8 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   const browser = await chromium.launch(executablePath ? { executablePath } : {});
   const page = await browser.newPage();
   try {
-  let savedCapability = "auto";
+  let savedCapability = "math_animator";
+  let mathAvailable = false;
   let resetCount = 0;
   let restoredBackup = "";
 
@@ -192,13 +193,38 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
     await route.continue();
   });
   await page.route("**/api/v1/settings/chat-attachments", (route) => route.fulfill({ status: 403, contentType: "application/json", body: "{}" }));
+  await page.route("**/api/v1/plugins/list", (route) => route.fulfill({
+    json: { capabilities: [{ name: "math_animator", availability: { available: mathAvailable } }] },
+  }));
   await page.route("**/api/v1/settings/ui", async (route) => {
     const body = route.request().postDataJSON();
     savedCapability = body.default_capability;
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ default_capability: savedCapability }) });
   });
   await page.goto(`${BASE}/settings/chat`, { waitUntil: "domcontentloaded" });
-  await page.getByLabel("Default capability").selectOption("deep_research");
+  const defaultMode = page.getByLabel("Default capability");
+  await defaultMode.waitFor();
+  if (await defaultMode.inputValue() !== "auto" || !await defaultMode.locator('[value="math_animator"]').isDisabled()) {
+    throw new Error("unavailable Math Animator remained a selectable or active default");
+  }
+  await page.evaluate(() => localStorage.setItem("cognivoy.defaultCapability", "math_animator"));
+  const catalogLoaded = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/v1/plugins/list");
+  await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" });
+  await catalogLoaded;
+  await page.getByTestId("home-empty-state").getByRole("button", { name: "Learning mode" }).click();
+  const mathOption = page.getByRole("menuitem", { name: /Math Animator/ });
+  await mathOption.waitFor();
+  if (!await mathOption.isDisabled() ||
+      !await page.getByRole("menuitem", { name: /Auto learning mode/ }).locator(".lucide-check").count()) {
+    throw new Error("stale default selected unavailable Math Animator in a new chat");
+  }
+  mathAvailable = true;
+  await page.goto(`${BASE}/settings/chat`, { waitUntil: "domcontentloaded" });
+  await defaultMode.waitFor();
+  if (await defaultMode.inputValue() !== "math_animator" || await defaultMode.locator('[value="math_animator"]').isDisabled()) {
+    throw new Error("ready Math Animator was not available as a default");
+  }
+  await defaultMode.selectOption("deep_research");
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForFunction(() => localStorage.getItem("cognivoy.defaultCapability") === "deep_research");
   await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" });

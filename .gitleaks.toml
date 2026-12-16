@@ -3,6 +3,9 @@ title = "Cognivoy Gitleaks configuration"
 [extend]
 useDefault = true
 
-[allowlist]
-description = "detect-secrets stores one-way hashes, not credential values"
-paths = ['''(^|/)\.secrets\.baseline$''']
+[[allowlists]]
+description = "Only detect-secrets SHA-1 digest fields in the repository baseline"
+condition = "AND"
+paths = ['''^\.secrets\.baseline$''']
+regexTarget = "line"
+regexes = ['''^\s*"hashed_secret"\s*:\s*"[0-9a-f]{40}",?\s*$''']

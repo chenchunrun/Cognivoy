@@ -2,7 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { apiFetch } from "../lib/api";
+import { apiFetch, setRuntimeAuthEnabled } from "../lib/api";
+import { getSession } from "../lib/session-api";
+
+test("session requests respect the runtime 401 redirect policy", async () => {
+  const previousFetch = globalThis.fetch;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const redirects: string[] = [];
+  const location = {
+    pathname: "/home/lesson",
+    replace: (path: string) => redirects.push(path),
+    set href(path: string) { throw new Error(`Unexpected history entry: ${path}`); },
+  };
+  try {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { location } });
+    globalThis.fetch = async () => new Response(null, { status: 401 });
+    setRuntimeAuthEnabled(false);
+    await assert.rejects(getSession("lesson"), /Request failed: 401/);
+    setRuntimeAuthEnabled(true);
+    const login = await apiFetch("/api/v1/auth/login", { skipAuthRedirect: true });
+    assert.equal(login.status, 401);
+    assert.deepEqual(redirects, []);
+    // A navigation deliberately leaves the original request pending.
+    void getSession("lesson");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(redirects, ["/login?next=%2Fhome%2Flesson"]);
+  } finally {
+    setRuntimeAuthEnabled(false);
+    globalThis.fetch = previousFetch;
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
 
 test("API gateway non-JSON 5xx becomes a safe error without replaying POST", async () => {
   const previousFetch = globalThis.fetch;

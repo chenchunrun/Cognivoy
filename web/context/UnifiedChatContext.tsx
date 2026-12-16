@@ -26,6 +26,7 @@ import {
 } from "@/context/app-shell-storage";
 import type { StreamEvent, ChatMessage, LLMSelection } from "@/lib/unified-ws";
 import { UnifiedWSClient } from "@/lib/unified-ws";
+import { isMathAnimatorAvailable } from "@/lib/capability-catalog";
 import { nextResumeSequence } from "@/lib/stream-contract";
 import {
   getSession,
@@ -1458,29 +1459,45 @@ export function UnifiedChatProvider({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const defaultCapabilityAppliedKeyRef = useRef<string | null>(null);
+  const defaultRequestId = useRef(0);
+  const applyDefaultToDraft = useCallback((value: string | null | undefined) => {
+    const id = ++defaultRequestId.current;
+    const { selectedKey: key, sessions } = stateRef.current;
+    if (!key) return;
+    const session = sessions[key];
+    if (!session || session.sessionId || session.messages.length || session.isStreaming) return;
+    const cap = normalizeDefaultCapability(value);
+    if (cap !== "math_animator") {
+      dispatch({ type: "SET_CAPABILITY", cap });
+      return;
+    }
+    dispatch({ type: "SET_CAPABILITY", cap: "auto" });
+    void isMathAnimatorAvailable().then((available) => {
+      const current = stateRef.current;
+      const draft = current.sessions[key];
+      if (available && id === defaultRequestId.current && current.selectedKey === key &&
+          draft && !draft.sessionId && !draft.isStreaming && !draft.messages.length) {
+        dispatch({ type: "SET_CAPABILITY", cap });
+      }
+    }).catch(() => { /* Keep automatic routing when readiness is unknown. */ });
+  }, []);
+
   useEffect(() => {
     const key = state.selectedKey;
     if (!key || defaultCapabilityAppliedKeyRef.current === key) return;
     const session = stateRef.current.sessions[key];
     if (!session || session.sessionId || session.messages.length > 0) return;
     defaultCapabilityAppliedKeyRef.current = key;
-    dispatch({ type: "SET_CAPABILITY", cap: readStoredDefaultCapability() });
-  }, [state.selectedKey]);
+    applyDefaultToDraft(readStoredDefaultCapability());
+  }, [state.selectedKey, applyDefaultToDraft]);
 
   useEffect(() => {
-    const applyToEmptyDraft = (value: string | null | undefined) => {
-      const current = stateRef.current;
-      const key = current.selectedKey;
-      const session = key ? current.sessions[key] : null;
-      if (!session || session.sessionId || session.messages.length > 0) return;
-      dispatch({ type: "SET_CAPABILITY", cap: normalizeDefaultCapability(value) });
-    };
     const onDefaultCapability = (event: Event) => {
       const detail = (event as CustomEvent<{ capability?: string }>).detail;
-      applyToEmptyDraft(detail?.capability);
+      applyDefaultToDraft(detail?.capability);
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === DEFAULT_CAPABILITY_STORAGE_KEY) applyToEmptyDraft(event.newValue);
+      if (event.key === DEFAULT_CAPABILITY_STORAGE_KEY) applyDefaultToDraft(event.newValue);
     };
     window.addEventListener(DEFAULT_CAPABILITY_EVENT, onDefaultCapability);
     window.addEventListener("storage", onStorage);
@@ -1488,7 +1505,7 @@ export function UnifiedChatProvider({
       window.removeEventListener(DEFAULT_CAPABILITY_EVENT, onDefaultCapability);
       window.removeEventListener("storage", onStorage);
     };
-  }, []);
+  }, [applyDefaultToDraft]);
 
   // Idle timeout: if a streaming session receives no events for the configured
   // window (default 180s, set in Settings > Chat), cancel it server-side and
@@ -1912,6 +1929,7 @@ export function UnifiedChatProvider({
   }, []);
 
   const setCapability = useCallback((cap: string | null) => {
+    defaultRequestId.current += 1; // A manual choice wins over pending readiness.
     dispatch({ type: "SET_CAPABILITY", cap });
   }, []);
 
