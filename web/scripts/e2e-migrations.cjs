@@ -1,5 +1,5 @@
 /* Focused browser contracts for the native-frontend parity migration. */
-const { chromium } = require("@playwright/test");
+const { chromium, expect } = require("@playwright/test");
 const fs = require("node:fs");
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3783";
@@ -38,18 +38,72 @@ function monitorApiFailures(page) {
     }
   };
 
-  await run("visualize advanced config", async () => {
-    const page = await browser.newPage();
-    const assertNoApiFailures = monitorApiFailures(page);
-    await page.goto(`${BASE}/home`, { waitUntil: "networkidle" });
+  // This is a browser UI contract, not a live Manim rendering test. Exercise
+  // both backend capability states explicitly instead of assuming the optional
+  // Manim extra is installed on every CI runner. Verify that the catalog was
+  // actually requested so the enabled case cannot pass on the initial UI state.
+  async function openVisualizeWithManim(page, available) {
+    await page.route("**/api/v1/plugins/list", (route) => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        tools: [],
+        capabilities: [{
+          name: "math_animator",
+          description: "Render a Manim animation",
+          stages: ["generating", "rendering"],
+          tools_used: [],
+          availability: {
+            name: "math_animator",
+            available,
+            ...(available ? {} : { install_hint: "Install the math-animator extra and restart Cognivoy." }),
+          },
+        }],
+      }),
+    }));
+    await Promise.all([
+      page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/v1/plugins/list" &&
+        response.request().method() === "GET" && response.ok()),
+      page.goto(`${BASE}/home`, { waitUntil: "networkidle" }),
+    ]);
     await page.getByRole("button", { name: "Learning mode" }).click();
     await page.getByRole("menuitem", { name: "Visualize" }).click();
-    await page.getByLabel("Render Mode").selectOption("manim_video");
-    await page.getByLabel("Quality").selectOption("high");
-    await page.getByLabel("Style Hint").fill("chalkboard");
-    if ((await page.getByLabel("Quality").inputValue()) !== "high") throw new Error("quality did not persist");
-    assertNoApiFailures();
-    await page.close();
+    return page.getByLabel("Render Mode");
+  }
+
+  await run("visualize advanced config (Manim available)", async () => {
+    const page = await browser.newPage();
+    try {
+      const assertNoApiFailures = monitorApiFailures(page);
+      const mode = await openVisualizeWithManim(page, true);
+      await expect(mode.locator('option[value="manim_video"]')).toBeEnabled();
+      await expect(mode.locator('option[value="manim_image"]')).toBeEnabled();
+      await mode.selectOption("manim_video");
+      await expect(mode).toHaveValue("manim_video");
+      await page.getByLabel("Quality").selectOption("high");
+      await page.getByLabel("Style Hint").fill("chalkboard");
+      await expect(page.getByLabel("Quality")).toHaveValue("high");
+      await expect(page.getByLabel("Style Hint")).toHaveValue("chalkboard");
+      assertNoApiFailures();
+    } finally {
+      await page.close();
+    }
+  });
+
+  await run("visualize advanced config (Manim unavailable)", async () => {
+    const page = await browser.newPage();
+    try {
+      const assertNoApiFailures = monitorApiFailures(page);
+      const mode = await openVisualizeWithManim(page, false);
+      await expect(mode.locator('option[value="manim_video"]')).toBeDisabled();
+      await expect(mode.locator('option[value="manim_image"]')).toBeDisabled();
+      await mode.selectOption("svg");
+      await expect(mode).toHaveValue("svg");
+      await expect(page.getByLabel("Quality")).toHaveCount(0);
+      assertNoApiFailures();
+    } finally {
+      await page.close();
+    }
   });
 
   await run("sandboxed HTML visualization bridge", async () => {
