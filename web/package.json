@@ -112,7 +112,7 @@
   },
   "overrides": {
     "minimatch@>=7 <11.0.8": "11.0.13",
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.1.8",
     "js-yaml": "4.3.2",
     "brace-expansion@>=4.0.0": "5.0.12",
     "uuid": "^11.1.1",

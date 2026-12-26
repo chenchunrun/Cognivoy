@@ -1,9 +1,4 @@
-"""Keep the unpatched NLTK model-artifact APIs outside Cognivoy's entry points.
-
-PYSEC-2026-3740 remains an upstream exception, not a patched dependency. This
-gate prevents accidentally introducing a direct model-path API while that
-exception is in force. It does not claim to sandbox arbitrary Python programs.
-"""
+"""Keep direct NLTK model-artifact access outside Cognivoy's entry points."""
 
 import ast
 from pathlib import Path

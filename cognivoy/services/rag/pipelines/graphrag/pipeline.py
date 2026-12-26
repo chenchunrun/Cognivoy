@@ -181,6 +181,7 @@ class GraphRagPipeline:
     # ----- lifecycle ------------------------------------------------------
 
     async def delete(self, kb_name: str, **kwargs) -> bool:
+        self._ensure_available()
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         if kb_dir.exists():
             shutil.rmtree(kb_dir)
