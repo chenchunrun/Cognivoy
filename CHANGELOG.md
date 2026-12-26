@@ -13,8 +13,9 @@ and releases use semantic versioning where practical.
   routine Dependabot updates.
 - Require pypdf 7.2.0 or later and refresh es-toolkit, parse5 and
   postcss-selector-parser in the web lockfile.
-- Check for direct Pillow ImageMath use while CVE-2026-137940 remains
-  unpatched. The Python audit still reports the affected library.
+- Block Pillow ImageMath imports in the API, CLI and isolated workers while
+  CVE-2026-137940 lacks a patched release. Require the full Python dependency
+  audit before publishing Docker images or Python packages.
 
 ## [1.5.13] - 2026-10-20
 

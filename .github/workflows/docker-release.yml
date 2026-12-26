@@ -18,7 +18,17 @@ permissions:
   contents: read
 
 jobs:
+  python-dependencies:
+    name: Python dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/audit-python
+
   build-and-push:
+    needs: python-dependencies
     permissions:
       contents: read
       packages: write

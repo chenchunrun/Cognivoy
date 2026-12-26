@@ -25,7 +25,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  python-dependencies:
+    name: Python dependency audit
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/audit-python
+
   build:
+    needs: python-dependencies
     name: Build and check wheel
     if: github.event.repository.private == false
     runs-on: ubuntu-latest

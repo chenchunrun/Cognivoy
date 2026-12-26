@@ -51,17 +51,25 @@ nested copies. The regression tests in `tests/security/` check these floors.
 
 ### Pillow ImageMath (CVE-2026-137940)
 
-As of 2026-12-26, the [Pillow advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
-lists no patched release. Both the application and document libraries use
-Pillow 13.0.0. Integer division or modulo in ImageMath on untrusted pixel data
-can terminate a worker. Keep user-controlled images out of ImageMath operations.
+The [Pillow advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+covers versions through 13.0.0. Integer division or modulo on untrusted image
+data in ImageMath can terminate a worker. [Upstream merged a fix](https://github.com/python-pillow/Pillow/pull/10641)
+but had no patched release as of 2026-12-26.
 
-`python scripts/check_pillow_boundary.py` checks the application and CLI for
-direct imports, attribute references and literal module lookups involving
-`PIL.ImageMath` or `PIL._imagingmath`. This source check cannot cover computed
-imports, arbitrary Python programs or code inside third-party dependencies.
-Audit those separately. Keep the finding visible in `pip-audit` and upgrade
-all supported install paths once a fixed release is available.
+The API, CLI and isolated workers deny normal and dynamic imports of
+`PIL.ImageMath` and its native extension `PIL._imagingmath`. Startup fails if
+either module is already loaded. Use a fresh process for these entry points.
+The source check in `scripts/check_pillow_boundary.py` also rejects direct use.
+
+Importing the SDK alone leaves the host interpreter unchanged. In a dedicated
+SDK process, call `cognivoy.pillow_guard.block_imagemath()` before loading
+plugins or handling input. This process-wide precaution does not sandbox
+arbitrary code, protect unrelated interpreters or patch Pillow itself.
+
+The same unfiltered Python dependency audits gate CI and the Docker and
+PyPI release workflows. When a patched package ships, raise the minimum
+version across all install paths, refresh the lockfile and verify the
+default, optional and fresh server audits before removing the guard.
 
 ### Optional and development dependencies
 

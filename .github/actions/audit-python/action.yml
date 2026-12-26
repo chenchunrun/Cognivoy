@@ -1,0 +1,30 @@
+name: Audit Python dependencies
+description: Check locked defaults, all extras and freshly resolved server dependencies
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: "3.12"
+    - name: Install audit tools
+      shell: bash
+      run: python -m pip install pip-audit==2.10.1 uv==0.9.26
+    - name: Export default locked dependency set
+      shell: bash
+      run: uv export --locked --no-dev --no-emit-project --format requirements-txt --output-file /tmp/cognivoy-default-requirements.txt
+    - name: Audit default locked dependency set
+      shell: bash
+      run: pip-audit -r /tmp/cognivoy-default-requirements.txt --no-deps --disable-pip --progress-spinner off
+    - name: Export all supported optional dependencies
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: uv export --locked --all-extras --no-dev --no-emit-project --format requirements-txt --output-file /tmp/cognivoy-all-requirements.txt
+    - name: Audit all supported optional dependencies
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pip-audit -r /tmp/cognivoy-all-requirements.txt --no-deps --disable-pip --progress-spinner off
+    - name: Audit supported server dependency set
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: >-
+        pip-audit -r requirements/server.txt --progress-spinner off

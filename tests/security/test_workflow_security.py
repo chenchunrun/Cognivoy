@@ -64,3 +64,27 @@ def test_release_validates_checked_out_commit_before_build(workflow, job):
     assert "${{" not in command
     assert "GITHUB_REF" in command and "GITHUB_SHA" in command
     assert "git merge-base --is-ancestor" in command and "origin/main" in command
+
+
+@pytest.mark.parametrize(
+    "workflow,job", [("pypi-release.yml", "build"), ("docker-release.yml", "build-and-push")]
+)
+def test_releases_require_the_same_blocking_python_audit_as_ci(workflow, job):
+    audit = "python-dependencies"
+    jobs = _workflow(workflow)["jobs"]
+    assert jobs[job]["needs"] == audit
+    assert "always()" not in jobs[job].get("if", "")
+    assert jobs[audit]["steps"] == _workflow("security.yml")["jobs"][audit]["steps"]
+    assert not jobs[audit].get("continue-on-error")
+    checkout, run_audit = jobs[audit]["steps"]
+    assert checkout["with"]["persist-credentials"] is False
+    assert run_audit == {"uses": "./.github/actions/audit-python"}
+    action = yaml.safe_load((GITHUB / "actions/audit-python/action.yml").read_text())
+    steps = action["runs"]["steps"]
+    assert all(not step.get("continue-on-error") for step in steps)
+    for step in steps:
+        if "uses" in step:
+            assert re.fullmatch(r"[^@]+@[a-f0-9]{40}", step["uses"])
+    commands = [s["run"] for s in steps if s.get("run", "").startswith("pip-audit ")]
+    assert len(commands) == 3
+    assert all("--ignore-vuln" not in cmd and "||" not in cmd for cmd in commands)
