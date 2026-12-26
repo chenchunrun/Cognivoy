@@ -14,6 +14,8 @@ import time
 import traceback
 from typing import Any, Callable
 
+from cognivoy.pillow_guard import block_imagemath
+
 
 def current_user_context_payload() -> dict[str, Any]:
     """Return the minimum explicit user scope safe to copy into a child."""
@@ -78,6 +80,7 @@ def _child_main(
         except OSError:
             pass
     try:
+        block_imagemath()
         _apply_user_context(user_context)
         if progress_kwarg:
 

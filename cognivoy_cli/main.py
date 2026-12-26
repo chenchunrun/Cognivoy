@@ -7,6 +7,7 @@ from pathlib import Path
 import typer
 
 from cognivoy.logging import configure_logging
+from cognivoy.pillow_guard import block_imagemath
 from cognivoy.runtime.mode import RunMode, set_mode
 
 from .book import register as register_book
@@ -218,6 +219,7 @@ def serve(
 
 
 def main() -> None:
+    block_imagemath()
     app()
 
 

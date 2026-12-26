@@ -129,6 +129,7 @@ async def _build_impl(root_dir: Path, *, is_update: bool) -> None:
 
 async def _resolve_outputs(config, names: list[str], optional: list[str]) -> dict[str, Any]:
     """Load the requested output parquet tables as DataFrames (mirrors the CLI)."""
+    require_graphrag_enabled()
     from graphrag.data_model.data_reader import DataReader
     from graphrag_storage import create_storage
     from graphrag_storage.tables.table_provider_factory import create_table_provider

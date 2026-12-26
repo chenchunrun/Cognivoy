@@ -12,6 +12,7 @@ from cognivoy.api.errors import install_error_handlers
 from cognivoy.api.security_middleware import RequestSecurityMiddleware
 from cognivoy.logging import configure_logging
 from cognivoy.logging.formatters import ConsoleFormatter
+from cognivoy.pillow_guard import block_imagemath
 from cognivoy.services.config import (
     ensure_runtime_settings_files,
     export_runtime_settings_to_env,
@@ -21,6 +22,7 @@ from cognivoy.services.config import (
 from cognivoy.services.config.origins import browser_allowed_origins
 from cognivoy.services.path_service import get_path_service
 
+block_imagemath()
 ensure_runtime_settings_files()
 export_runtime_settings_to_env(overwrite=True)
 configure_logging()

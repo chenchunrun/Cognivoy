@@ -19,46 +19,51 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: pypi-release-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
-    name: Build and Publish PyPI Package
+  python-dependencies:
+    name: Python dependency audit
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/cognivoy/
-
     steps:
-      - name: Checkout release tag
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: ./.github/actions/audit-python
+
+  build:
+    needs: python-dependencies
+    name: Build and check wheel
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Verify release tag is on main
+      - name: Verify release tag and main ancestry
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin main:refs/remotes/origin/main --no-tags
-          tag="${{ github.event.release.tag_name }}"
-          tag_commit="$(git rev-list -n 1 "$tag")"
-          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
-            echo "Release tag $tag ($tag_commit) is not on origin/main; refusing to publish to PyPI." >&2
-            exit 1
-          fi
+          [[ "$GITHUB_REF" == refs/tags/* ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --verify --end-of-options "${GITHUB_REF}^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.11"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
@@ -128,11 +133,14 @@ jobs:
           (cd /tmp && python -m build --wheel --outdir "$GITHUB_WORKSPACE/dist/cognivoy" "$GITHUB_WORKSPACE")
 
       - name: Verify package metadata
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
         run: |
           python -m twine check dist/cognivoy/*
           python - <<'PY'
+          import os
           from pathlib import Path
-          expected = "${{ steps.version.outputs.version }}"
+          expected = os.environ["EXPECTED_VERSION"]
           files = {
               "cognivoy": sorted(path.name for path in Path("dist/cognivoy").glob("*")),
           }
@@ -147,8 +155,32 @@ jobs:
               raise SystemExit(f"Missing expected distributions: {missing}")
           PY
 
+      - name: Upload checked wheel
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cognivoy-wheel
+          path: dist/cognivoy/*.whl
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    name: Publish checked wheel
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cognivoy/
+    steps:
+      - name: Download wheel from this run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: cognivoy-wheel
+          path: dist/cognivoy/
+
       - name: Publish cognivoy to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/cognivoy/
           print-hash: true

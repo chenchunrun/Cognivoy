@@ -25,35 +25,58 @@ within 3 business days and an initial assessment within 7 business days. Timing
 for a fix and coordinated disclosure depends on severity and upstream
 dependencies.
 
-## Dependency audit exceptions
+## Build and release controls
 
-The release dependency set is audited with `pip-audit`. The following known
-findings are temporarily accepted only with the stated constraints and
-compensating controls. New findings fail CI.
+Pin workflow actions to full commit hashes and review each update against its
+upstream repository. Dependabot waits seven days for routine updates. Security
+updates remain eligible immediately.
 
-### Default dependency remediation (2026-10-16)
+Release jobs check that the event commit matches the tag and is reachable from
+`origin/main`. Only the public release job uses the `pypi` environment. It
+downloads the checked wheel from the same run and has no repository checkout.
+The build job cannot mint publishing tokens. Docker images use the lowercased
+repository path under GHCR to keep distinct repositories separate.
 
-The 26 advisories found in the previous default lockfile were addressed by
-upgrading `multidict` to 6.9.1, `PyJWT` to 2.15.1, `pypdf` to 6.20.1, and
-`urllib3` to 2.8.0. Install manifests enforce these minimum versions; multidict
-stays on its compatible 6.x line. An unfiltered `pip-audit` of the updated
-default, non-development lockfile export reports no known vulnerabilities.
-This is a point-in-time database result, not a guarantee that no vulnerabilities
-exist. Optional integrations have a separate risk boundary described below.
+## Dependency audits
 
-CI audits both the default lockfile export and freshly resolved server
-requirements without advisory exemptions. The lockfile export uses `--locked`
-to reject stale metadata. Regression tests enforce the version floors and
-verify valid authentication plus rejection of expired, incorrectly signed and
-unsigned tokens. CI results must still be checked after pushing.
+CI audits the locked default Python dependencies and a fresh installation of
+the server requirements. It also audits all supported extras. The web checks cover
+production packages and the complete build toolchain. A failed audit remains
+visible even when the next dependency set is checked.
 
-### Optional and development dependencies (2026-10-16 review)
+All install manifests that include [pypdf](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w)
+require at least 7.2.0. The web lockfile must resolve es-toolkit 1.53.1 or later,
+parse5 8.1.1 or later and postcss-selector-parser 7.1.8 or later, including
+nested copies. The regression tests in `tests/security/` check these floors.
 
-GraphRAG is temporarily disabled, including its installation extra, because its
-compatible release pins vulnerable LiteLLM and newer releases conflict with the
-supported parser dependency set. The lockfile no longer contains GraphRAG or
-LiteLLM. Existing environments must be recreated to remove old installations;
-the runtime guard is not a package uninstaller.
+### Pillow ImageMath (CVE-2026-137940)
+
+The [Pillow advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+covers versions through 13.0.0. Integer division or modulo on untrusted image
+data in ImageMath can terminate a worker. [Upstream merged a fix](https://github.com/python-pillow/Pillow/pull/10641)
+but had no patched release as of 2026-12-26.
+
+The API, CLI and isolated workers deny normal and dynamic imports of
+`PIL.ImageMath` and its native extension `PIL._imagingmath`. Startup fails if
+either module is already loaded. Use a fresh process for these entry points.
+The source check in `scripts/check_pillow_boundary.py` also rejects direct use.
+
+Importing the SDK alone leaves the host interpreter unchanged. In a dedicated
+SDK process, call `cognivoy.pillow_guard.block_imagemath()` before loading
+plugins or handling input. This process-wide precaution does not sandbox
+arbitrary code, protect unrelated interpreters or patch Pillow itself.
+
+The same unfiltered Python dependency audits gate CI and the Docker and
+PyPI release workflows. When a patched package ships, raise the minimum
+version across all install paths, refresh the lockfile and verify the
+default, optional and fresh server audits before removing the guard.
+
+### Optional and development dependencies
+
+GraphRAG is temporarily disabled because compatible releases still require
+affected LiteLLM and orjson versions. Its compatibility extra is empty.
+Existing indexes retain their original provider identity. Recreate existing
+environments to remove previously installed packages.
 
 Local LlamaIndex vector/hybrid retrieval and Docling parsing are temporarily
 disabled, including installation extras and runtime entry points. The standard
@@ -61,24 +84,6 @@ lockfile no longer contains NLTK, Accelerate, LlamaIndex, or Docling. Keyword
 retrieval remains available and existing knowledge-base data is preserved.
 See [local engine availability](OPTIONAL_CAPABILITIES.md#local-engine-availability). Recreate
 existing environments to remove previously installed optional packages.
-
-### Known frontend development dependency risk
-
-As reviewed on 2026-10-16, development tooling retains
-[GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm):
-stack-exhaustion denial of service in `braces <=3.0.3` when parsing deeply
-nested patterns. No patched version was listed at that review. The full npm
-audit reports seven high-severity package/chain entries rooted in this single
-advisory, through Tailwind/ESLint glob-processing dependencies. The production-only
-audit reports no findings; this does not mean that every installation or build
-environment is free of vulnerable packages.
-
-Use only trusted repository glob configuration, isolate build workers, and never
-pass user-supplied patterns into build tools. Exclude development dependencies
-from production deployments where the packaging workflow permits. These controls
-reduce exposure but do not fix the library. Removing the advisory requires a
-reviewed build-toolchain migration; no advisory exemption or vendored scanner-only
-patch is used. Reassess the advisory and installed dependency set before deploying.
 
 ### Starlette: patched dependency required
 
@@ -106,39 +111,15 @@ The controls live in `cognivoy/api/security_middleware.py` and are covered by
 identifies 1.3.1 as the fixed version; the earlier URL, method-dispatch, and
 Windows StaticFiles advisories are fixed by earlier 1.x releases.
 
-### NLTK 3.10.3 (`PYSEC-2026-3740`)
+### Model-free retrieval
 
-Reviewed again on 2026-10-16: the
-[upstream advisory](https://github.com/nltk/nltk/security/advisories/GHSA-8mgp-746c-j5xp)
-still lists no patched version. The default full-app and CLI dependency sets
-no longer include LlamaIndex or NLTK, and the default server audit has no NLTK
-exception. The `rag-llamaindex` compatibility extra is empty, and local
-vector/hybrid retrieval is disabled even when old dependencies remain installed.
-GraphRAG is disabled.
+The default installation and all supported extras exclude NLTK and banks.
+The compatibility extra for LlamaIndex is empty. Keep existing environments
+separate from clean installations when checking the lockfile. Older packages
+can remain installed after an upgrade.
 
-PyPI still lists 3.10.3 as the latest NLTK release. LlamaIndex core
-0.14.25 still requires `nltk>=3.9.3`; upgrading LlamaIndex alone does not
-remove this dependency. NLTK, GraphRAG and TextBlob have been removed from the
-current lockfile. Keyword document loading,
-indexing and historical JSON text-store reading do not import LlamaIndex.
-Use a fresh environment for a default-only installation: upgrading an existing
-environment does not remove previously installed optional packages.
-
-NLTK is a transitive dependency of optional LlamaIndex. The advisory affects
-model-artifact APIs that accept caller-controlled filesystem paths. Cognivoy does
-not call NLTK directly and does not expose those model import/export APIs. Treat
-NLTK model paths as untrusted nevertheless: do not add an NLTK model loader or
-trainer to a Web, tool, parser, sandbox, or knowledge-base path until a patched
-NLTK version is available or an explicit containment control and regression test
-are added.
-
-`tests/security/test_nltk_advisory_boundary.py` rejects direct NLTK imports and
-literal dynamic/plugin imports in product code. Keyword retrieval uses its own
-model-free tokenizer; it does not use NLTK model import/export or downloads.
-This guard protects the application integration boundary, not arbitrary Python
-programs or a third-party dependency's entire API. Do not treat NLTK `pathsec`
-as Cognivoy's code-execution sandbox. Audit existing installations separately;
-packages installed before this change may remain until the environment is recreated.
+`tests/security/test_nltk_advisory_boundary.py` rejects direct NLTK imports
+and literal NLTK plugin targets in the application and CLI.
 
 The local `rag-lightrag` extra remains disabled because its RAG-Anything/MinerU
 dependency chain requires vulnerable Transformers and Gradio versions. Use the

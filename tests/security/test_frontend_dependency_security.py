@@ -16,11 +16,14 @@ def test_frontend_lockfile_uses_patched_dependencies():
     floors = {
         "cross-spawn": "7.1.2",
         "dompurify": "3.5.1",
+        "es-toolkit": "1.53.1",
         "glob": "14.0.6",
         "i18next": "26.3.4",
         "katex": "0.18.2",
         "mermaid": "12.2.0",
         "next": "16.4.5",
+        "parse5": "8.1.1",
+        "postcss-selector-parser": "7.1.8",
         "unzipper": "0.12.5",
     }
     for name in ("dompurify", "katex", "mermaid", "next", "i18next"):

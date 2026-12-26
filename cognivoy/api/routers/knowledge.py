@@ -888,7 +888,7 @@ def _validate_registered_provider(raw_provider: str | None) -> str:
 def _assert_provider_ready(provider: str) -> None:
     """Block creating/using a KB whose engine isn't ready.
 
-    PageIndex needs an API key; GraphRAG needs the optional package installed.
+    PageIndex needs an API key. GraphRAG is temporarily disabled.
     """
     if provider == PAGEINDEX_PROVIDER:
         from cognivoy.services.rag.pipelines.pageindex.config import is_pageindex_configured

@@ -6,9 +6,8 @@ GraphRAG's global/local/drift/basic retrieval. Cognivoy parses documents to
 text first and bridges its own LLM/embedding config into GraphRAG's settings, so
 GraphRAG never parses documents or owns model credentials of its own.
 
-GraphRAG is an optional dependency (``pip install 'cognivoy[graphrag]'``). The
-pipeline module imports cleanly without it installed; only actual indexing /
-retrieval requires the package.
+Execution is temporarily disabled. The provider identity is retained so that
+existing knowledge bases keep their original index type.
 """
 
 from __future__ import annotations
